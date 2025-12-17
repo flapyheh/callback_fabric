@@ -1,15 +1,13 @@
 from environs import Env
 
 from aiogram import Bot, Dispatcher
-#from aiogram import F
 from aiogram.filters import CommandStart
-from aiogram.filters.callback_data import CallbackData
-from aiogram.types import (
-    CallbackQuery,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    Message,
-)
+from aiogram.types import CallbackQuery, Message
+from aiogram.exceptions import TelegramBadRequest
+
+from keyboard.inline_buttons import GoodsCallbackFactory, reset_keyboard, set_inline_keyboard
+from sources.ships import users as data
+from lexicon.lexicon import LEXICON
 
 env = Env()
 env.read_env()
@@ -18,50 +16,44 @@ bot = Bot(token=env("BOT_TOKEN"))
 dp = Dispatcher()
 
 
-# Создаем свой класс фабрики коллбэков, указывая префикс
-# и структуру callback_data
-class GoodsCallbackFactory(CallbackData, prefix="goods", sep='.'):
-    category_id: int
-    subcategory_id: int
-    item_id: int
-
-
-# Создаем объекты кнопок, с применением фабрики коллбэков
-button_1 = InlineKeyboardButton(
-    text="Категория 1",
-    callback_data=GoodsCallbackFactory(
-        category_id=1, subcategory_id=0, item_id=0
-    ).pack(),
-)
-
-button_2 = InlineKeyboardButton(
-    text="Категория 2",
-    callback_data=GoodsCallbackFactory(
-        category_id=2, subcategory_id=0, item_id=0
-    ).pack(),
-)
-
-# Создаем объект клавиатуры, добавляя в список списки с кнопками
-markup = InlineKeyboardMarkup(inline_keyboard=[[button_1], [button_2]])
-
-
 # Этот хэндлер будет срабатывать на команду /start
 # и отправлять пользователю сообщение с клавиатурой
 @dp.message(CommandStart())
 async def process_start_command(message: Message):
-    await message.answer(text="Вот такая клавиатура", reply_markup=markup)
-
-
-# Этот хэндлер будет срабатывать на нажатие любой
-# инлайн кнопки и распечатывать апдейт в терминал
-@dp.callback_query(GoodsCallbackFactory.filter())
-async def process_any_inline_button_press(callback: CallbackQuery, callback_data: GoodsCallbackFactory):
-    await callback.message.answer(
-        text=f'Категория товаров: {callback_data.category_id}\n'
-             f'Подкатегория товаров: {callback_data.subcategory_id}\n'
-             f'Товар: {callback_data.item_id}'
+    if message.from_user.id not in data:
+        data[message.from_user.id] = {}
+    data[message.from_user.id] = reset_keyboard(data, message.from_user.id)
+    await message.answer(
+        text=LEXICON["/start"],
+        reply_markup=set_inline_keyboard(data, message.from_user.id)
     )
-    await callback.answer()
+
+@dp.callback_query(GoodsCallbackFactory.filter())
+async def Process_Shot(call : CallbackQuery, callback_data = GoodsCallbackFactory):
+    field = data[call.from_user.id]["field"]
+    ships = data[call.from_user.id]["ships"]
+    answer = ''
+
+    print(ships[callback_data.x][callback_data.y], field[callback_data.x][callback_data.y], type(ships[callback_data.x][callback_data.y]), type(field[callback_data.x][callback_data.y]))
+    if(ships[callback_data.x][callback_data.y] == 1 and field[callback_data.x][callback_data.y] == 0):
+        data[call.from_user.id]["field"][callback_data.x][callback_data.y] = 2
+        answer = LEXICON['hit']
+    elif(ships[callback_data.x][callback_data.y] == 0 and field[callback_data.x][callback_data.y] == 0):
+        data[call.from_user.id]["field"][callback_data.x][callback_data.y] = 1
+        answer = LEXICON['miss']
+    else:
+        answer = LEXICON['used']
+
+    try:
+        await call.message.edit_text(
+            text=LEXICON["next_move"],
+            reply_markup=set_inline_keyboard(data, call.from_user.id),
+        )
+    except TelegramBadRequest:
+        pass
+
+    await call.answer(text= answer)
+
 
 if __name__ == "__main__":
     dp.run_polling(bot)
